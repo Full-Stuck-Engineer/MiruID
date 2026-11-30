@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import statistics
 import threading
 import time
@@ -16,6 +17,8 @@ import numpy as np
 from app.domain.exceptions import ExtractionFailedError, InvalidImageError
 from app.domain.schemas import OcrLine, OcrResult, PreprocessedImage
 from app.infrastructure.config import OcrSettings
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_ROW_TOLERANCE = 0.02
 _MISSING_DEPS_MESSAGE = (
@@ -97,7 +100,32 @@ class PaddleOcrEngine:
         if self._settings.model_dir and "model_dir" in params:
             kwargs["model_dir"] = self._settings.model_dir
 
+        if self._settings.det_model and ("text_detection_model_name" in params or has_var_keyword):
+            # Naming any model makes PaddleOCR skip its `lang`-based picks, so the recognizer
+            # for `lang` is named too. Without it, keep PaddleOCR's own picks.
+            rec_model = self._lang_rec_model(paddle_cls)
+            if rec_model is None:
+                logger.warning(
+                    "OCR_DET_MODEL ignored: no recognition model resolved for lang=%s.",
+                    self._settings.lang,
+                )
+            else:
+                del kwargs["lang"]
+                kwargs["text_detection_model_name"] = self._settings.det_model
+                kwargs["text_recognition_model_name"] = rec_model
+
         return kwargs
+
+    def _lang_rec_model(self, paddle_cls: Any) -> str | None:
+        """Return the recognition model PaddleOCR picks for ``lang``, or None if unknown."""
+        resolver = getattr(paddle_cls, "_get_ocr_model_names", None)
+        if not callable(resolver):
+            return None
+        try:
+            _, rec_model = resolver(paddle_cls, self._settings.lang, None)
+        except Exception:
+            return None
+        return rec_model if isinstance(rec_model, str) and rec_model else None
 
     def _extract_sync(self, preprocessed: PreprocessedImage) -> OcrResult:
         start = time.perf_counter()

@@ -173,6 +173,7 @@ All configuration is managed via nested Pydantic settings in [`app/infrastructur
 | `OCR_USE_ANGLE_CLS` | `true` | Enable text orientation / angle classification |
 | `OCR_MIN_CONFIDENCE` | `0.5` | Minimum OCR line confidence threshold (`0.0`–`1.0`) |
 | `OCR_MODEL_DIR` | *(empty)* | Optional path to pre-downloaded local OCR model weights |
+| `OCR_DET_MODEL` | `PP-OCRv5_mobile_det` | PaddleOCR text detection model. `PP-OCRv5_server_det` peaks at ~8–10 GB of RAM per phone photo on CPU; empty uses PaddleOCR's default |
 | **Unified LLM Parser** | | |
 | `LLM_BASE_URL` | `http://localhost:11434/v1` | OpenAI-compatible API base URL (Ollama, OpenAI, Gemini, Groq, OpenRouter) |
 | `LLM_API_KEY` | *(empty)* | API key for cloud providers (leave empty for local Ollama) |
