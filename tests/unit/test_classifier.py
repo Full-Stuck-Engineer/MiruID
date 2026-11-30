@@ -146,6 +146,73 @@ def test_classifier_handles_ocr_typos_and_spacing_splits() -> None:
 
 
 @pytest.mark.unit
+def test_classifier_accepts_16_digit_nik_when_nik_label_is_misread() -> None:
+    """A misread NIK label (e.g. 'VIK') no longer vetoes a KTP whose 16-digit NIK was read (#41)."""
+    classifier = HeuristicDocumentClassifier()
+    misread_label = OcrResult(
+        raw_text=(
+            "VIK\n"
+            "3171234567890001\n"
+            "GOL. DARAH : O\n"
+            "RT/RW : 001/002\n"
+            "KEWARGANEGARAAN : WNI\n"
+            "BERLAKU HINGGA : 17-08-2030"
+        )
+    )
+    result = classifier.classify(misread_label, _default_idn_plugins())
+    assert result is not None
+    assert result.country_code == "IDN"
+    assert result.doc_type == "KTP"
+    assert "NIK" in result.matched_rules
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "raw_text",
+    [
+        "VIK 3171234567890001",
+        "NO. REKENING 3171234567890001\nTOTAL RP 75.000",
+    ],
+)
+def test_classifier_needs_more_than_a_16_digit_number_for_ktp(raw_text: str) -> None:
+    """A 16-digit number alone stays below the minimum confidence."""
+    classifier = HeuristicDocumentClassifier()
+    assert classifier.classify(OcrResult(raw_text=raw_text), _default_idn_plugins()) is None
+
+
+@pytest.mark.unit
+def test_classifier_keeps_16_digit_npwp_and_nik_linked_sim() -> None:
+    """16-digit NPWP and NIK-linked SIM numbers do not pull those cards toward KTP."""
+    classifier = HeuristicDocumentClassifier()
+    plugins = _default_idn_plugins()
+
+    npwp_16 = OcrResult(
+        raw_text=(
+            "KEMENTERIAN KEUANGAN REPUBLIK INDONESIA\n"
+            "DIREKTORAT JENDERAL PAJAK\n"
+            "NPWP : 3171234567890001\n"
+            "KPP PRATAMA JAKARTA SETIABUDI"
+        )
+    )
+    npwp_res = classifier.classify(npwp_16, plugins)
+    assert npwp_res is not None
+    assert npwp_res.doc_type == "NPWP"
+
+    nik_linked_sim = OcrResult(
+        raw_text=(
+            "KEPOLISIAN NEGARA REPUBLIK INDONESIA\n"
+            "SURAT IZIN MENGEMUDI\n"
+            "SIM C\n"
+            "3171234567890001\n"
+            "GOL. DARAH - LAKI-LAKI"
+        )
+    )
+    sim_res = classifier.classify(nik_linked_sim, plugins)
+    assert sim_res is not None
+    assert sim_res.doc_type == "SIM"
+
+
+@pytest.mark.unit
 def test_classifier_falls_back_to_ocr_lines_when_raw_text_empty() -> None:
     """Classifier reads ocr_result.lines when raw_text is empty."""
     classifier = HeuristicDocumentClassifier()
