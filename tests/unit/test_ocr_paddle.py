@@ -311,6 +311,87 @@ async def test_singleton_warmup_and_repeated_extract_initialize_backend_once(
     assert second.raw_text == "OK"
 
 
+def _install_fake_paddleocr(monkeypatch: pytest.MonkeyPatch, paddle_cls: type) -> None:
+    fake_module = types.ModuleType("paddleocr")
+    fake_module.PaddleOCR = paddle_cls  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "paddleocr", fake_module)
+
+
+def test_ocr_det_model_defaults_to_mobile_and_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OCR_DET_MODEL", raising=False)
+    assert OcrSettings(_env_file=None).det_model == "PP-OCRv5_mobile_det"  # type: ignore[call-arg]
+
+    monkeypatch.setenv("OCR_DET_MODEL", "PP-OCRv5_server_det")
+    assert OcrSettings(_env_file=None).det_model == "PP-OCRv5_server_det"  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("det_model", ["PP-OCRv5_mobile_det", "PP-OCRv5_server_det"])
+def test_backend_receives_detection_model_with_lang_recognizer(
+    monkeypatch: pytest.MonkeyPatch, det_model: str
+) -> None:
+    """Naming a detector also names the recognizer PaddleOCR would pick for ``lang`` (#40)."""
+    init_kwargs: list[dict[str, Any]] = []
+
+    class _FakePaddleOCR:
+        def __init__(self, **kwargs: Any) -> None:
+            init_kwargs.append(kwargs)
+
+        def _get_ocr_model_names(self, lang: str, ppocr_version: str | None) -> tuple[str, str]:
+            return "PP-OCRv5_server_det", f"{lang}_PP-OCRv5_mobile_rec"
+
+    _install_fake_paddleocr(monkeypatch, _FakePaddleOCR)
+
+    PaddleOcrEngine(OcrSettings(lang="id", det_model=det_model)).warmup()
+
+    assert init_kwargs[0]["text_detection_model_name"] == det_model
+    assert init_kwargs[0]["text_recognition_model_name"] == "id_PP-OCRv5_mobile_rec"
+    assert "lang" not in init_kwargs[0]
+
+
+@pytest.mark.parametrize("has_resolver", [True, False])
+def test_backend_keeps_lang_picks_when_detector_unset_or_recognizer_unknown(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, has_resolver: bool
+) -> None:
+    """Empty OCR_DET_MODEL, or no resolvable recognizer, leaves model choice to PaddleOCR."""
+    init_kwargs: list[dict[str, Any]] = []
+
+    class _FakePaddleOCR:
+        def __init__(self, **kwargs: Any) -> None:
+            init_kwargs.append(kwargs)
+
+    if has_resolver:
+        _FakePaddleOCR._get_ocr_model_names = (  # type: ignore[attr-defined]
+            lambda self, lang, version: ("PP-OCRv5_server_det", None)
+        )
+    _install_fake_paddleocr(monkeypatch, _FakePaddleOCR)
+
+    PaddleOcrEngine(OcrSettings(lang="id", det_model="")).warmup()
+    with caplog.at_level(logging.WARNING):
+        PaddleOcrEngine(OcrSettings(lang="id", det_model="PP-OCRv5_mobile_det")).warmup()
+
+    for kwargs in init_kwargs:
+        assert kwargs["lang"] == "id"
+        assert "text_detection_model_name" not in kwargs
+        assert "text_recognition_model_name" not in kwargs
+    assert "OCR_DET_MODEL ignored" in caplog.text
+
+
+def test_backend_without_detection_model_parameter_is_not_passed_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    init_kwargs: list[dict[str, Any]] = []
+
+    class _FakeLegacyPaddleOCR:
+        def __init__(self, *, lang: str = "en", use_angle_cls: bool = True) -> None:
+            init_kwargs.append({"lang": lang, "use_angle_cls": use_angle_cls})
+
+    _install_fake_paddleocr(monkeypatch, _FakeLegacyPaddleOCR)
+
+    PaddleOcrEngine(OcrSettings(lang="id", det_model="PP-OCRv5_mobile_det")).warmup()
+
+    assert init_kwargs == [{"lang": "id", "use_angle_cls": True}]
+
+
 def test_missing_paddleocr_dependency_raises_extraction_failed_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

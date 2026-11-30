@@ -74,6 +74,9 @@ class OcrSettings(BaseSettings):
     use_angle_cls: bool = True
     min_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     model_dir: str | None = None
+    # PaddleOCR's own default, PP-OCRv5_server_det, peaks at ~8-10 GB on CPU for a phone photo.
+    # An empty value leaves the choice to PaddleOCR.
+    det_model: str = "PP-OCRv5_mobile_det"
 
 
 class LlmSettings(BaseSettings):
