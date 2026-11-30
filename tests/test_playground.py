@@ -1,5 +1,6 @@
 """Tests for the minimal web playground UI routes, static assets, and quality metadata."""
 
+import re
 from collections.abc import Callable
 
 import pytest
@@ -73,6 +74,20 @@ def test_playground_routes_and_assets_return_404_when_disabled(
     assert client.get("/static/playground/app.js").status_code == 404
     assert client.get("/static/playground/render.js").status_code == 404
     assert client.get("/static/playground/styles.css").status_code == 404
+
+
+def test_playground_styles_keep_hidden_attribute_authoritative(
+    client_factory: Callable[..., TestClient],
+) -> None:
+    """`[hidden]` must beat class display rules so the submit spinner hides when idle (#38)."""
+    settings = Settings(playground=PlaygroundSettings(enable_playground=True))
+    client = client_factory(settings=settings)
+
+    css = client.get("/static/playground/styles.css").text
+    html = client.get("/").text
+
+    assert re.search(r"\[hidden\]\s*\{\s*display:\s*none\s*!important;?\s*\}", css)
+    assert re.search(r'<span[^>]*id="submit-spinner"[^>]*\bhidden\b', html)
 
 
 def test_extraction_meta_quality_defaults_to_none() -> None:
