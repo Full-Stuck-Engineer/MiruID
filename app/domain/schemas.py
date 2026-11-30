@@ -84,6 +84,9 @@ class ClassificationRule(BaseModel):
     keyword: str
     weight: float = Field(default=1.0, gt=0.0)
     required: bool = False
+    # Optional regex searched in the normalized OCR text when the keyword itself is not found
+    # (e.g. a 16-digit NIK when OCR misreads the "NIK" label). Counts like a fuzzy keyword match.
+    pattern: str | None = None
 
 
 class ClassificationResult(BaseModel):

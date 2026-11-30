@@ -146,7 +146,10 @@ class IndonesiaKtpPlugin:
     schema_model: type[BaseModel] = KtpData
 
     _CLASSIFICATION_RULES: tuple[ClassificationRule, ...] = (
-        ClassificationRule(keyword="NIK", weight=2.0, required=True),
+        # A 16-digit NIK still counts when OCR misreads the "NIK" label (e.g. "VIK").
+        ClassificationRule(
+            keyword="NIK", weight=2.0, required=True, pattern=r"(?<!\d)\d{16}(?!\d)"
+        ),
         ClassificationRule(keyword="KARTU TANDA PENDUDUK", weight=2.5),
         ClassificationRule(keyword="PROVINSI", weight=1.5),
         ClassificationRule(keyword="GOL. DARAH", weight=1.5),

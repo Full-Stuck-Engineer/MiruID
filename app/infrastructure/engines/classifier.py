@@ -51,6 +51,12 @@ def _compile_fuzzy_pattern(ocr_norm_keyword: str) -> re.Pattern[str]:
     return re.compile(_wrap_letter_boundaries(body, tokens[0][0] + tokens[-1][-1]))
 
 
+@lru_cache(maxsize=128)
+def _compile_rule_pattern(pattern: str) -> re.Pattern[str]:
+    """Compile a plugin-supplied fallback regex for a classification rule."""
+    return re.compile(pattern)
+
+
 def _extract_ocr_text(ocr_result: OcrResult) -> str:
     """Return raw OCR text, falling back to joining recognized lines."""
     if ocr_result.raw_text.strip():
@@ -150,9 +156,11 @@ class HeuristicDocumentClassifier:
                 continue
 
             ocr_kw = _ocr_normalize(rule.keyword)
-            if _compile_exact_pattern(ocr_kw).search(ocr_norm_text) or _compile_fuzzy_pattern(
-                ocr_kw
-            ).search(ocr_norm_text):
+            if (
+                _compile_exact_pattern(ocr_kw).search(ocr_norm_text)
+                or _compile_fuzzy_pattern(ocr_kw).search(ocr_norm_text)
+                or (rule.pattern and _compile_rule_pattern(rule.pattern).search(norm_text))
+            ):
                 matched_weight += rule.weight * self._fuzzy_discount
                 matched_rules.append(rule.keyword)
                 continue
